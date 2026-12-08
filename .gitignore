@@ -34,3 +34,6 @@ server/db.json
 
 # TypeScript build cache
 *.tsbuildinfo
+
+!server/sql/
+!server/sql/*.sql
