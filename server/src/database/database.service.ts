@@ -11,8 +11,10 @@ export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 10
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
-  readonly pool = new Pool({ connectionString: process.env.DATABASE_URL })
-
+readonly pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+  })
   query(sql: string, params?: any[], c: Pool | PoolClient = this.pool) {
     return c.query(sql, params)
   }
