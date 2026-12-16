@@ -33,7 +33,7 @@ const {
 const myDeposits = computed(() => bank.transactions.filter((tx: any) => tx.userId === bank.currentUser?.id && tx.type === 'Deposit').sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime()))
 const depositTotal = (start: Date) => myDeposits.value.filter((tx: any) => new Date(tx.date) >= start).reduce((sum: number, tx: any) => sum + tx.amount, 0)
 const weekTotal = computed(() => { const d = new Date(); d.setDate(d.getDate() - 7); return depositTotal(d) })
-const monthTotal = computed(() => { const d = new Date(); d.setMonth(d.getMonth() - 1); return depositTotal(d) })
+const monthTotal = computed(() => { const d = new Date(); d.setDate(d.getDate() - 30); return depositTotal(d) })
 const yearTotal = computed(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return depositTotal(d) })
 const myDepositRequests = computed(() => bank.requests.filter((r: any) => r.userId === bank.currentUser?.id && r.type === 'Deposit').sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime()))
 function displayDate(value: string) { return new Date(value).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) }
@@ -70,7 +70,7 @@ function displayDate(value: string) { return new Date(value).toLocaleString('en-
 
       <form @submit.prevent="submitMoney">
         <label v-if="page === 'transfer'">
-          Recipient account number or username
+          Recipient account number
           <input
             v-model="recipient"
             required
@@ -117,11 +117,11 @@ function displayDate(value: string) { return new Date(value).toLocaleString('en-
             ⓘ Cash deposits are not added immediately. Submit your request, then visit the cashier/admin to verify and post the deposit.
           </template>
           <template v-else>
-            ⓘ Please check the details before confirming. Demo PIN: 123456. Transfers are only allowed to an existing active BanCSU account.
+            Set your PIN in <RouterLink to="/profile">Profile</RouterLink> before your first transfer or withdrawal.
           </template>
         </div>
 
-        <button class="btn primary full" type="submit">
+        <button class="btn primary full" :disabled="bank.busy" type="submit">
           {{
             page === 'transfer'
               ? 'Confirm transfer'
@@ -133,11 +133,17 @@ function displayDate(value: string) { return new Date(value).toLocaleString('en-
         </button>
       </form>
 
+      <section v-if="page === 'withdraw'" class="deposit-analytics">
+        <h3>Withdrawal requests</h3>
+        <div class="list-row" v-for="item in bank.requests.filter((r:any) => r.type === 'Withdrawal')" :key="item.id">
+          <span>{{ displayDate(item.date) }} · {{ item.status }}</span><strong>{{ bank.money(item.amount) }}</strong>
+        </div>
+      </section>
       <section v-if="page === 'deposit'" class="deposit-analytics">
         <div class="admin-panel-heading">
           <div>
             <h3>My deposit analytics</h3>
-            <p>Approved deposits only; amounts are based on recorded deposit dates.</p>
+            <p>Based on the latest 500 approved deposits.</p>
           </div>
         </div>
         <div class="deposit-stats">
@@ -153,7 +159,7 @@ function displayDate(value: string) { return new Date(value).toLocaleString('en-
           </div>
         </div>
         <p v-else class="muted">No approved deposits have been recorded yet.</p>
-        <h4>Requests awaiting review</h4>
+        <h4>Deposit requests</h4>
         <div v-if="myDepositRequests.length" class="deposit-history-list">
           <div v-for="request in myDepositRequests" :key="request.id" class="deposit-history-row">
             <div><strong>{{ displayDate(request.date) }}</strong><small>Request #{{ request.id }}</small></div>

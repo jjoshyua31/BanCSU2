@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { useRouter, RouterLink } from 'vue-router'
 import {
   UserRound,
@@ -81,11 +81,6 @@ function choose(type: AccountType) {
 
           <span class="role-copy">
             <strong>Member</strong>
-            <small>
-              Personal account, transfers, deposits,
-              withdrawals, loans and history.
-            </small>
-            <em>Mobile banking experience</em>
           </span>
 
           <span class="role-arrow" aria-hidden="true">→</span>
@@ -106,11 +101,6 @@ function choose(type: AccountType) {
 
           <span class="role-copy">
             <strong>Organization</strong>
-            <small>
-              Organization account access and banking
-              activities for registered groups.
-            </small>
-            <em>Mobile banking experience</em>
           </span>
 
           <span class="role-arrow" aria-hidden="true">→</span>
@@ -130,12 +120,7 @@ function choose(type: AccountType) {
           </span>
 
           <span class="role-copy">
-            <strong>Administrator</strong>
-            <small>
-              Manage members, organizations, loans,
-              approvals, reports and settings.
-            </small>
-            <em>Desktop admin console</em>
+            <strong>Admin</strong>
           </span>
 
           <span class="role-arrow" aria-hidden="true">→</span>
@@ -343,3 +328,4 @@ function choose(type: AccountType) {
 }
 
 </style>
+

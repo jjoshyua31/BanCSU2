@@ -13,6 +13,24 @@ export class AdminService {
   constructor(private db: DatabaseService) {}
   private rows = async (sql: string, p: any[] = []) => (await this.db.query(sql, p)).rows
 
+  pendingMembers() {
+    return this.rows(`SELECT id,full_name AS "fullName",email,created_at AS "createdAt",
+      (supabase_uid IS NOT NULL) AS google FROM users
+      WHERE role='member' AND status='pending' ORDER BY created_at,id`)
+  }
+
+  async decideMember(admin: AuthUser, id: number, d: DecisionDto) {
+    return this.db.tx(async c => {
+      const status = d.decision === 'approve' ? 'active' : 'rejected'
+      const result = await c.query(`UPDATE users SET status=$1
+        WHERE id=$2 AND role='member' AND status='pending' RETURNING id`, [status,id])
+      if (!result.rowCount) throw new BadRequestException('No pending application. Refresh the list.')
+      if (status === 'active') await this.db.ensureAccount(c,id)
+      await this.db.audit(c,admin.id,`member.${d.decision}`,{ userId:id })
+      return { status }
+    })
+  }
+
   async overview() {
     const [users, orgs, money, pending, recent] = await Promise.all([
       this.rows(`SELECT count(*)::int AS n FROM users WHERE role='member'`),
@@ -37,10 +55,14 @@ export class AdminService {
 
   async decideOrganization(admin: AuthUser, id: number, d: DecisionDto) {
     const status = d.decision === 'approve' ? 'active' : 'rejected'
-    const r = await this.db.query(`UPDATE users SET status=$1 WHERE id=$2 AND role='organization' RETURNING id`, [status, id])
-    if (!r.rowCount) throw new NotFoundException('Organization not found')
-    await this.db.audit(null, admin.id, `organization.${d.decision}`, { userId: id })
-    return { ok: true, status }
+    return this.db.tx(async c => {
+      const r = await c.query(`UPDATE users SET status=$1 WHERE id=$2 AND role='organization'
+        AND status='pending' RETURNING id`, [status, id])
+      if (!r.rowCount) throw new BadRequestException('No pending organization. Refresh the list.')
+      if (status === 'active') await this.db.ensureAccount(c, id)
+      await this.db.audit(c, admin.id, `organization.${d.decision}`, { userId: id })
+      return { ok: true, status }
+    })
   }
 
   loans(status?: string) {
@@ -105,7 +127,9 @@ export class AdminService {
   async updateUser(admin: AuthUser, id: number, b: UpdateUserDto) {
     if (id === admin.id) throw new BadRequestException('You cannot change your own role or status')
     const { rows } = await this.db.query(
-      'UPDATE users SET role=COALESCE($1,role), status=COALESCE($2,status) WHERE id=$3 RETURNING id,role,status', [b.role, b.status, id])
+      `UPDATE users SET role=COALESCE($1,role), status=COALESCE($2,status) WHERE id=$3
+       AND status NOT IN ('pending','rejected')
+       AND (supabase_uid IS NULL OR COALESCE($1,role)='member') RETURNING id,role,status`, [b.role, b.status, id])
     if (!rows.length) throw new NotFoundException('User not found')
     if (rows[0].role !== 'admin') await this.db.ensureAccount(this.db.pool, rows[0].id)
     await this.db.audit(null, admin.id, 'user.update', { userId: id, ...b })

@@ -47,7 +47,7 @@ const {
       </div>
 
       <div id="bancsu-own-qr" class="real-qr">
-        <QRCode :value="qrPayload" :size="260" level="H" />
+        <QRCode render-as="svg" :value="qrPayload" :size="260" level="H" />
       </div>
 
       <p class="muted">

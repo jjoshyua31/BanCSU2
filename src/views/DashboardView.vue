@@ -16,12 +16,12 @@ import {
   ArrowUpRight,
 } from 'lucide-vue-next'
 
-import { useBankStore } from '@/stores/bank'
+import { useMemberStore } from '@/stores/member'
 
 // ==================================================
 // 2. BANK STORE
 // ==================================================
-const bank = useBankStore()
+const bank = useMemberStore()
 </script>
 
 <template>
@@ -267,7 +267,7 @@ const bank = useBankStore()
           <!-- Transaction type icon -->
           <span class="tx-icon">
             {{
-              tx.type === 'Deposit'
+              tx.credit
                 ? '↓'
                 : tx.type === 'Withdrawal'
                   ? '↑'
@@ -290,12 +290,12 @@ const bank = useBankStore()
           <!-- Transaction amount -->
           <strong
             :class="
-              tx.type === 'Deposit'
+              tx.credit
                 ? 'positive'
                 : 'negative'
             "
           >
-            {{ tx.type === 'Deposit' ? '+' : '−' }}{{ bank.money(tx.amount) }}
+            {{ tx.credit ? '+' : '−' }}{{ bank.money(tx.amount) }}
           </strong>
 
 

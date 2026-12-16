@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { useBankStore } from '@/stores/bank'
+import { clearSession } from '@/lib/adminSession'
+
+import GoogleButton from './GoogleButton.vue'
+import { api, sessionKey, type Session } from '@/lib/memberApi'
 
 const route = useRoute()
 const router = useRouter()
-const bank = useBankStore()
+
 
 // Account type
 const adminLogin = computed(() => route.meta.adminLogin === true)
@@ -19,26 +22,12 @@ const role = computed<'member' | 'organization' | 'admin'>(() => {
 })
 
 // Login form
-const username = ref(
-  adminLogin.value
-    ? 'admin'
-    : route.query.type === 'organization'
-      ? ''
-      : 'wonwoo.jeon',
-)
+const username = ref('')
+const password = ref('')
 
-const password = ref(
-  adminLogin.value
-    ? 'admin123'
-    : route.query.type === 'organization'
-      ? ''
-      : 'password',
-)
 
-const otp = ref('')
-const otpStep = ref(false)
 const showPassword = ref(false)
-const error = ref('')
+const error = ref(route.query.check ? 'Could not verify your session. Check your API connection.' : route.query.expired ? 'Session expired. Please sign in again.' : '')
 
 // Page headings
 const heading = computed(() => {
@@ -63,44 +52,20 @@ const brandDescription = computed(() =>
       : 'Manage your account, make transfers, and keep track of your financial journey.',
 )
 
-// Login submission
-function submit() {
+const busy = ref(false)
+async function submit() {
+  if (busy.value) return
+  busy.value = true
   error.value = ''
-
-  const result = bank.login(
-    username.value,
-    password.value,
-    role.value,
-    otpStep.value ? otp.value : undefined,
-  )
-
-  if (result === 'otp-required') {
-    otpStep.value = true
-    return
-  }
-
-  if (result !== 'success') {
-    error.value =
-      bank.authError ||
-      (result === 'locked'
-        ? 'Account temporarily locked. Try again later.'
-        : result === 'role-mismatch'
-          ? 'Choose the account type matching your account.'
-          : result === 'otp-invalid'
-            ? 'OTP is incorrect.'
-            : 'Login failed. Check your details.')
-
-    return
-  }
-
-  router.push(bank.isAdmin ? '/admin' : '/home')
-}
-
-// Return to password login
-function backToLogin() {
-  otpStep.value = false
-  otp.value = ''
-  error.value = ''
+  clearSession()
+  try {
+    const result = await api<Session>('/auth/login', { email: username.value.trim(), password: password.value })
+    if (result.user.role !== role.value || result.user.status !== 'active')
+      throw new Error('Use the correct account type with an approved account.')
+    sessionStorage.setItem(sessionKey, result.token)
+    await router.replace(adminLogin.value ? '/admin/organizations' : '/home')
+  } catch (e) { error.value = e instanceof Error ? e.message : 'Login failed.' }
+  finally { busy.value = false }
 }
 </script>
 
@@ -156,29 +121,23 @@ function backToLogin() {
         </span>
 
         <h2>
-          {{ otpStep ? 'Verify your sign-in' : heading }}
+          {{ heading }}
         </h2>
-
-        <p class="muted">
-          {{
-            otpStep
-              ? 'Enter the six-digit one-time password.'
-              : 'Sign in to continue to BanCSU.'
-          }}
-        </p>
-
+        <p class="muted">Sign in to continue to BanCSU.</p>
+        <p v-if="route.query.pending && !adminLogin" role="status">Registration received. Wait for administrator approval before signing in.</p>
+        <GoogleButton v-if="role === 'member'" intent="login" />
         <form @submit.prevent="submit">
           <!-- USERNAME AND PASSWORD -->
-          <template v-if="!otpStep">
+
             <label>
-              Username or email
+              Email
 
               <input
                 v-model="username"
-                type="text"
+                type="email"
                 required
                 autocomplete="username"
-                placeholder="Enter username or email"
+                placeholder="Enter email"
               />
             </label>
 
@@ -206,24 +165,6 @@ function backToLogin() {
                 </button>
               </div>
             </label>
-          </template>
-
-          <!-- OTP VERIFICATION -->
-          <label v-else>
-            One-time password (OTP)
-
-            <input
-              v-model="otp"
-              type="text"
-              inputmode="numeric"
-              pattern="[0-9]{6}"
-              maxlength="6"
-              autocomplete="one-time-code"
-              required
-              placeholder="Enter 6-digit code"
-            />
-          </label>
-
           <!-- ERROR MESSAGE -->
           <p
             v-if="error"
@@ -236,58 +177,20 @@ function backToLogin() {
           <!-- SUBMIT -->
           <button
             class="btn primary full"
-            type="submit"
+            type="submit" :disabled="busy"
           >
-            {{ otpStep ? 'Verify and sign in' : 'Continue' }}
+            {{ busy ? 'Signing in…' : 'Continue' }}
             <span aria-hidden="true">→</span>
           </button>
 
-          <button
-            v-if="otpStep"
-            class="btn ghost full"
-            type="button"
-            @click="backToLogin"
-          >
-            Back to login
-          </button>
         </form>
 
-        <!-- DEMO CREDENTIALS -->
-        <div class="demo-note">
-          <strong>Your credentials</strong>
 
-          <template v-if="role === 'admin'">
-            <br />
-            Username: <code>admin</code>
-            <br />
-            Password: <code>admin123</code>
-          </template>
 
-          <template v-else-if="role === 'member'">
-            <br />
-            Username: <code>wonwoo.jeon</code>
-            <br />
-            Password: <code>password</code>
-          </template>
-
-          <template v-else>
-            <br />
-            Register an organization first, then sign in after admin approval.
-          </template>
-
-          <template v-if="otpStep || role !== 'admin'">
-            <br />
-            Demo OTP: <code>123456</code>
-          </template>
-
-          <br />
-          Demo PIN for transfers/withdrawals:
-          <code>123456</code>
-        </div>
 
         <!-- REGISTRATION -->
         <p
-          v-if="role !== 'admin' && !otpStep"
+          v-if="role !== 'admin'"
           class="form-foot"
         >
           New to BanCSU?
@@ -304,7 +207,7 @@ function backToLogin() {
         </p>
 
         <!-- ACCOUNT NAVIGATION -->
-        <p v-if="!otpStep" class="form-foot">
+        <p class="form-foot">
           <RouterLink :to="adminLogin ? '/' : '/admin/login'">
             {{
               adminLogin

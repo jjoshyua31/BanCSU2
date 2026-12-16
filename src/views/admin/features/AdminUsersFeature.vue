@@ -3,7 +3,7 @@ import { computed, inject } from 'vue'
 import { RouterLink } from 'vue-router'
 
 const {
-  bank,
+  directory, toggleStatus, directoryBusy,
   section,
   interestRate,
   dailyLimit,
@@ -46,7 +46,7 @@ const {
 
 // Sort registered users alphabetically by full name (A–Z).
 const alphabeticalUsers = computed(() =>
-  [...bank.users].sort((a, b) =>
+  [...directory.value].sort((a, b) =>
     a.fullName.localeCompare(b.fullName, undefined, {
       sensitivity: 'base',
     }),
@@ -59,7 +59,7 @@ const alphabeticalUsers = computed(() =>
     <div class="section-heading">
       <h2>Registered users</h2>
       <span class="pill">
-        {{ bank.users.length }} accounts
+        {{ directory.length }} accounts
       </span>
     </div>
 
@@ -74,9 +74,9 @@ const alphabeticalUsers = computed(() =>
 
       <div class="row-main">
         <strong>{{ user.fullName }}</strong>
-        <small>@{{ user.username }} · {{ user.email }}</small>
+        <small>{{ user.email }}</small>
         <small>
-          {{ user.role }} · Account {{ user.accountNumber }}
+          {{ user.role }} · Account {{ user.accountNumber || 'not assigned' }}
         </small>
       </div>
 
@@ -85,12 +85,10 @@ const alphabeticalUsers = computed(() =>
       </span>
 
       <button
-        v-if="user.role !== 'admin'"
+        v-if="user.role !== 'admin' && ['active','suspended'].includes(user.status)"
         class="btn small ghost"
-        @click="
-          user.status =
-            user.status === 'active' ? 'suspended' : 'active'
-        "
+        :disabled="directoryBusy"
+        @click="toggleStatus(user)"
       >
         {{ user.status === 'active' ? 'Suspend' : 'Activate' }}
       </button>

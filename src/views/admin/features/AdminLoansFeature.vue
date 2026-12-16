@@ -1,51 +1,18 @@
 <script setup lang="ts">
 import { inject } from 'vue'
-import { RouterLink } from 'vue-router'
-
-const {
-  bank,
-  section,
-  interestRate,
-  dailyLimit,
-  saved,
-  transactionSearch,
-  transactionType,
-  transactionStatus,
-  sectionTitles,
-  title,
-  pendingLoans,
-  pendingOrgs,
-  pendingRequests,
-  approvedLoans,
-  outstanding,
-  totalPaid,
-  totalDeposits,
-  totalWithdrawals,
-  totalTransfers,
-  totalVolume,
-  attentionCount,
-  recentTransactions,
-  transactionTypes,
-  filteredTransactions,
-  monthlyActivity,
-  maxMonthlyActivity,
-  loanStatusSummary,
-  maxLoanCount,
-  completedLoans,
-  earlyPayers,
-  earlyPayerRate,
-  monthlyEarlyTrend,
-  maxEarlyTrend,
-  decide,
-  downloadCsv,
-  exportTransactions,
-  exportLoans,
-  exportEarlyPayers,
-  saveSettings
-} = inject<any>('adminFeatureContext')!
+import { useReview, money } from '@/lib/review'
+const {items,busy,error,refresh} = useReview('loans')
+const {downloadCsv} = inject<any>('adminFeatureContext')!
+function exportLoans() {
+  const safe = (value:string) => /^\s*[=+@-]/.test(value) ? "'"+value : value
+  downloadCsv('loans.csv', [['ID','Borrower','Principal','Term','Total due','Paid','Status'],
+    ...items.value.map(l => [l.id,safe(l.borrower),l.principal,l.termMonths,l.totalDue,l.amountPaid,l.status])])
+}
 </script>
-
 <template>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <button class="btn small" :disabled="busy" @click="refresh()">{{ busy ? 'Loading…' : 'Refresh' }}</button>
+
 
       <section class="card">
         <div class="section-heading">
@@ -56,29 +23,27 @@ const {
             </p>
           </div>
 
-          <button class="btn ghost" @click="exportLoans">
-            Export loan CSV ↓
-          </button>
+          <button class="btn ghost" @click="exportLoans" :disabled="busy">Export loan CSV ↓</button>
         </div>
 
         <div
-          v-for="loan in bank.loans"
+          v-for="loan in items"
           :key="loan.id"
           class="admin-row"
         >
           <div class="row-main">
             <strong>
-              {{ loan.applicant }} · {{ bank.money(loan.principal) }}
+              {{ loan.borrower }} · {{ money(loan.principal) }}
             </strong>
 
             <small>
               {{ loan.purpose }} · {{ loan.termMonths }} months ·
-              {{ loan.date }}
+              {{ new Date(loan.createdAt).toLocaleString() }}
             </small>
 
             <small>
-              Paid {{ bank.money(loan.paid) }} · Outstanding
-              {{ bank.money(Math.max(0, loan.principal - loan.paid)) }}
+              Paid {{ money(loan.amountPaid) }} · Outstanding
+              {{ money(Math.max(0, loan.totalDue - loan.amountPaid)) }}
             </small>
           </div>
 
@@ -90,26 +55,26 @@ const {
           </span>
 
           <div
-            v-if="loan.status === 'Pending'"
+            v-if="loan.status === 'pending'"
             class="row-actions"
           >
             <button
               class="btn small primary"
-              @click="decide('loans', loan.id, 'Approved')"
+              :disabled="busy || !!error" @click="refresh(loan, 'approve')"
             >
               Approve
             </button>
 
             <button
               class="btn small danger"
-              @click="decide('loans', loan.id, 'Rejected')"
+              :disabled="busy || !!error" @click="refresh(loan, 'reject')"
             >
               Reject
             </button>
           </div>
         </div>
 
-        <div v-if="!bank.loans.length" class="empty-state">
+        <div v-if="!items.length" class="empty-state">
           No loan applications yet.
         </div>
       </section>

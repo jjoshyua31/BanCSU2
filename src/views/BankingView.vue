@@ -1,10 +1,16 @@
 
 <script setup lang="ts">
-import { computed, ref, nextTick, onBeforeUnmount, provide } from 'vue'
+import {
+  computed,
+  ref,
+  nextTick,
+  onBeforeUnmount,
+  provide,
+} from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import QRCode from 'qrcode.vue'
-import { Html5Qrcode } from 'html5-qrcode'
-import { useBankStore } from '@/stores/bank'
+import type { Html5Qrcode } from 'html5-qrcode'
+import { useMemberStore } from '@/stores/member'
+
 import MemberMoneyFeature from '@/views/member/features/MemberMoneyFeature.vue'
 import MemberHistoryFeature from '@/views/member/features/MemberHistoryFeature.vue'
 import MemberQrFeature from '@/views/member/features/MemberQrFeature.vue'
@@ -14,16 +20,18 @@ import MemberProfileFeature from '@/views/member/features/MemberProfileFeature.v
 
 const props = defineProps<{ page: string }>()
 
-const bank = useBankStore()
+const bank = useMemberStore()
 const route = useRoute()
 const router = useRouter()
 
 const amount = ref('')
+
 const recipient = ref(
   typeof route.query.recipient === 'string'
     ? route.query.recipient
     : '',
 )
+
 const note = ref('')
 const pin = ref('')
 const purpose = ref('School expenses')
@@ -49,87 +57,79 @@ const titles: Record<string, string> = {
   profile: 'My profile',
 }
 
-const pageTitle = computed(() => titles[props.page] || 'BanCSU')
+const pageTitle = computed(
+  () => titles[props.page] || 'BanCSU',
+)
 
-function submitMoney() {
-  message.value = ''
-  error.value = ''
+// =========================================================
+// TRANSFER, DEPOSIT, AND WITHDRAWAL
+// =========================================================
 
-  const value = Math.round(Number(amount.value) * 100)
-
-  if (!Number.isFinite(value) || value <= 0) {
-    error.value = 'Enter an amount greater than zero.'
-    return
-  }
-
-  if (props.page === 'transfer' && !recipient.value.trim()) {
-    error.value = 'Enter a recipient account number, username, or email.'
-    return
-  }
-
-  if (
-    ['transfer', 'withdraw'].includes(props.page) &&
-    !/^\d{6}$/.test(pin.value)
-  ) {
-    error.value = 'Enter your six-digit transaction PIN.'
-    return
-  }
-
-  const type =
-    props.page === 'deposit'
-      ? 'Deposit'
-      : props.page === 'withdraw'
-        ? 'Withdrawal'
-        : 'Transfer'
-
-  const description =
-    props.page === 'transfer'
-      ? `Transfer to ${recipient.value}`
-      : props.page === 'deposit'
-        ? 'Cash deposit'
-        : 'Cash withdrawal'
-
-  if (props.page === 'deposit') {
-    if (!bank.requestDeposit(value, note.value)) {
-      error.value = 'Unable to submit your deposit request. Please sign in again and try once more.'
-      return
-    }
-    message.value = 'Deposit request sent to the cashier/admin. Your balance will update after it is approved.'
-  } else {
-    if (!bank.record(type, value, description, pin.value)) {
-      error.value =
-        props.page === 'transfer'
-          ? 'Transaction failed. Check the recipient, PIN, and available balance.'
-          : 'Transaction failed. Check your PIN and available balance.'
-      return
-    }
-    message.value = `${type} completed successfully.`
-  }
-  amount.value = ''
-  recipient.value = ''
-  note.value = ''
-  pin.value = ''
+const phone = ref(bank.currentUser?.phone || '')
+const pinReady = ref<boolean>()
+const confirmPin = ref('')
+if (props.page === 'profile') {
+  bank.request<{configured:boolean}>('/pin')
+    .then(r => { pinReady.value = r.configured })
+    .catch(() => { error.value = 'Could not check PIN setup.' })
 }
-
-function applyLoan() {
-  error.value = ''
-  message.value = ''
-
+async function save(path:string, data:object, success:string, method?:'PATCH') {
+  if (bank.busy) return false
+  bank.busy = true
+  error.value = message.value = ''
+  const currentPath = route.path
+  try {
+    await bank.request(path,data,method)
+    message.value = success
+    if (currentPath === route.path) {
+      try { await bank.load(currentPath) }
+      catch { message.value += ' Refresh to update your account details.' }
+    }
+    return true
+  } catch(e) {
+    error.value = e instanceof TypeError ? 'Connection interrupted. Check activity before retrying.'
+      : e instanceof Error ? e.message : 'Request failed.'
+    return false
+  } finally { bank.busy = false }
+}
+async function setupPin() {
+  if (pin.value !== confirmPin.value) { error.value = 'The PINs do not match.'; return }
+  if (await save('/pin',{pin:pin.value},'Transaction PIN saved.')) pinReady.value = true
+  pin.value = confirmPin.value = ''
+}
+async function submitMoney() {
+  if (bank.busy) return
   const value = Number(amount.value)
-
-  if (!value || value <= 0) {
-    error.value = 'Enter a valid loan amount.'
-    return
+  if (!Number.isFinite(value) || value <= 0) { error.value = 'Enter a positive amount.'; return }
+  const data = { amount:value, note:note.value.trim() }
+  let ok = false
+  if (props.page === 'transfer') {
+    const account = recipient.value.trim().toUpperCase()
+    bank.busy = true
+    let holder: string
+    try {
+      const match = await bank.request<{holder:string}>('/accounts/lookup/'+encodeURIComponent(account))
+      holder = match.holder
+    } catch(e) {
+      error.value = e instanceof Error ? e.message : 'Check the recipient account.'
+      return
+    } finally { bank.busy = false }
+    if (route.path !== '/transfer' || !window.confirm('Send '+bank.money(value)+' to '+holder+' ('+account+')?')) return
+    ok = await save('/transfers',{...data,toAccountNumber:account,pin:pin.value},'Transfer completed.')
+  } else if (props.page === 'withdraw') {
+    ok = await save('/withdrawals',{...data,pin:pin.value},'Withdrawal submitted for administrator approval.')
+  } else if (props.page === 'deposit') {
+    ok = await save('/deposits',data,'Deposit submitted for administrator approval.')
   }
-
-  bank.applyLoan(value, purpose.value, Number(term.value))
-  message.value = 'Loan application submitted for review.'
-  amount.value = ''
+  pin.value = ''
+  if (ok) amount.value = recipient.value = note.value = ''
 }
-
-function saveProfile() {
-  bank.updateProfile(fullName.value, email.value)
-  message.value = 'Profile updated successfully.'
+async function applyLoan() {
+  if (await save('/loans',{ amount:Number(amount.value), termMonths:Number(term.value), purpose:purpose.value },
+    'Loan application submitted for review.')) amount.value = ''
+}
+async function saveProfile() {
+  await save('/profile',{fullName:fullName.value.trim(),phone:phone.value.trim()},'Profile updated.', 'PATCH')
 }
 
 async function copyAccount() {
@@ -143,21 +143,29 @@ async function copyAccount() {
 
   try {
     await navigator.clipboard.writeText(accountNumber)
-    message.value = 'Account number copied successfully.'
+
+    message.value =
+      'Account number copied successfully.'
+
     error.value = ''
   } catch {
     message.value = ''
+
     error.value =
       'Unable to copy. Please copy your account number manually.'
   }
 }
+
+// =========================================================
+// QR CODE
+// =========================================================
 
 const qrPayload = computed(() =>
   JSON.stringify({
     app: 'BanCSU',
     version: 1,
     accountNumber: bank.currentUser?.accountNumber,
-    username: bank.currentUser?.username,
+
   }),
 )
 
@@ -171,10 +179,13 @@ function saveQr() {
     return
   }
 
-  const source = new XMLSerializer().serializeToString(svg)
+  const source =
+    new XMLSerializer().serializeToString(svg)
+
   const blob = new Blob([source], {
     type: 'image/svg+xml;charset=utf-8',
   })
+
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
 
@@ -185,31 +196,44 @@ function saveQr() {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+// =========================================================
+// QR SCANNER
+// =========================================================
+
 async function startScanner() {
-  if (isStartingScanner.value || scannerActive.value) return
+  if (isStartingScanner.value || scannerActive.value) {
+    return
+  }
 
   isStartingScanner.value = true
   scanMessage.value = 'Preparing camera...'
 
   await nextTick()
 
-  const reader = document.getElementById('bancsu-qr-reader')
+  const reader = document.getElementById(
+    'bancsu-qr-reader',
+  )
 
   if (!reader) {
     scanMessage.value =
       'Scanner area not found. Please leave this page and open Scan QR again.'
+
     isStartingScanner.value = false
     return
   }
 
   try {
-    // Clean up any previous scanner before retrying.
     await stopScanner()
 
     scanMessage.value =
       'Requesting camera access. Please allow access if Chrome asks.'
 
-    const qrScanner = new Html5Qrcode('bancsu-qr-reader')
+    const { Html5Qrcode } = await import('html5-qrcode')
+    if (route.path !== '/scan-qr') return
+    const qrScanner = new Html5Qrcode(
+      'bancsu-qr-reader',
+    )
+
     scanner = qrScanner
 
     await qrScanner.start(
@@ -223,26 +247,31 @@ async function startScanner() {
         void handleScannedCode(decodedText)
       },
       () => {
-        // QR codes may not be detected in every video frame.
+        // A QR code may not be detected in every video frame.
       },
     )
 
     scannerActive.value = true
+
     scanMessage.value =
       'Camera is active. Point it at a BanCSU account QR code.'
+
     error.value = ''
   } catch (err) {
     console.error('BanCSU QR camera error:', err)
 
-    // Try to clean up an instance that failed to start.
     if (scanner) {
       try {
         if (scanner.isScanning) {
           await scanner.stop()
         }
+
         await scanner.clear()
       } catch (cleanupError) {
-        console.warn('Scanner cleanup:', cleanupError)
+        console.warn(
+          'Scanner cleanup:',
+          cleanupError,
+        )
       }
     }
 
@@ -250,11 +279,11 @@ async function startScanner() {
     scannerActive.value = false
 
     const details =
-      err instanceof Error ? err.message : String(err)
+      err instanceof Error
+        ? err.message
+        : String(err)
 
-    if (
-      /permission|denied|notallowed/i.test(details)
-    ) {
+    if (/permission|denied|notallowed/i.test(details)) {
       scanMessage.value =
         'Camera permission was denied. Click the icon beside the address bar, allow Camera access, then try again.'
     } else if (
@@ -289,13 +318,19 @@ async function stopScanner() {
       await currentScanner.stop()
     }
   } catch (err) {
-    console.warn('Unable to stop camera cleanly:', err)
+    console.warn(
+      'Unable to stop camera cleanly:',
+      err,
+    )
   }
 
   try {
     await currentScanner.clear()
   } catch (err) {
-    console.warn('Unable to clear scanner:', err)
+    console.warn(
+      'Unable to clear scanner:',
+      err,
+    )
   }
 
   if (scanner === currentScanner) {
@@ -304,6 +339,10 @@ async function stopScanner() {
 
   scannerActive.value = false
 }
+
+// =========================================================
+// HANDLE SCANNED QR
+// =========================================================
 
 async function handleScannedCode(decoded: string) {
   let account = ''
@@ -320,7 +359,7 @@ async function handleScannedCode(decoded: string) {
     }
   } catch {
     // Also accept a QR containing only a numeric account number.
-    if (/^\d{6,20}$/.test(decoded.trim())) {
+    if (/^(?:BCSU-)?\d{6,20}$/i.test(decoded.trim())) {
       account = decoded.trim()
     }
   }
@@ -333,7 +372,8 @@ async function handleScannedCode(decoded: string) {
 
   await stopScanner()
 
-  scanMessage.value = 'QR detected. Opening the transfer form...'
+  scanMessage.value =
+    'QR detected. Opening the transfer form...'
 
   await router.push({
     path: '/transfer',
@@ -341,10 +381,17 @@ async function handleScannedCode(decoded: string) {
   })
 }
 
+// =========================================================
+// CLEAN UP
+// =========================================================
+
 onBeforeUnmount(() => {
   void stopScanner()
 })
 
+// =========================================================
+// PROVIDE SHARED BANKING FEATURE CONTEXT
+// =========================================================
 
 provide('bankingFeatureContext', {
   bank,
@@ -364,13 +411,13 @@ provide('bankingFeatureContext', {
   isStartingScanner,
   submitMoney,
   applyLoan,
-  saveProfile,
+  saveProfile, save, phone, setupPin, pinReady, confirmPin,
   copyAccount,
   qrPayload,
   saveQr,
   startScanner,
   stopScanner,
-  handleScannedCode
+  handleScannedCode,
 })
 </script>
 
@@ -379,7 +426,9 @@ provide('bankingFeatureContext', {
     <div class="page-heading">
       <div>
         <span class="eyebrow">MEMBER SERVICES</span>
+
         <h1>{{ pageTitle }}</h1>
+
         <p class="muted">
           {{
             page === 'history'
@@ -394,30 +443,50 @@ provide('bankingFeatureContext', {
       </RouterLink>
     </div>
 
-    <div v-if="message" class="notice success">
+    <div
+      v-if="message"
+      class="notice success"
+      role="status"
+    >
       ✓ {{ message }}
     </div>
 
-    <div v-if="error" class="notice error">
+    <div
+      v-if="error"
+      class="notice error"
+      role="alert"
+    >
       {{ error }}
     </div>
 
     <!-- TRANSFER, DEPOSIT AND WITHDRAWAL -->
-    <MemberMoneyFeature v-if="['transfer', 'deposit', 'withdraw'].includes(page)" />
+    <MemberMoneyFeature
+      v-if="['transfer', 'deposit', 'withdraw'].includes(page)"
+    />
 
     <!-- TRANSACTION HISTORY -->
-    <MemberHistoryFeature v-else-if="page === 'history'" />
+    <MemberHistoryFeature
+      v-else-if="page === 'history'"
+    />
 
     <!-- MY QR -->
-    <MemberQrFeature v-else-if="page === 'qr'" />
+    <MemberQrFeature
+      v-else-if="page === 'qr'"
+    />
 
     <!-- SCAN QR -->
-    <MemberScanFeature v-else-if="page === 'scan'" />
+    <MemberScanFeature
+      v-else-if="page === 'scan'"
+    />
 
     <!-- LOAN -->
-    <MemberLoanFeature v-else-if="page === 'loan'" />
+    <MemberLoanFeature
+      v-else-if="page === 'loan'"
+    />
 
     <!-- PROFILE -->
-    <MemberProfileFeature v-else-if="page === 'profile'" />
+    <MemberProfileFeature
+      v-else-if="page === 'profile'"
+    />
   </section>
 </template>

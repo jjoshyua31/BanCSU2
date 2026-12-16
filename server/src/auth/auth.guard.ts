@@ -24,13 +24,12 @@ export class AuthGuard implements CanActivate {
     const user = rows[0]
     if (user.status === 'suspended') throw new ForbiddenException('Your account is suspended')
 
+    if (user.status !== 'active') throw new ForbiddenException('Account is not active')
     const roles = this.reflector.getAllAndOverride<string[]>(ROLES, targets)
     if (roles && !roles.includes(user.role)) throw new ForbiddenException('You do not have access to this')
 
     if (this.reflector.getAllAndOverride<boolean>(ACTIVE_ONLY, targets)) {
       if (user.role === 'admin') throw new ForbiddenException('Administrators do not have a bank account')
-      if (user.status !== 'active')
-        throw new ForbiddenException(user.status === 'pending' ? 'Your account is still waiting for admin approval' : 'Your account is not active')
     }
     req.user = user
     return true
