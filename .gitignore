@@ -37,3 +37,15 @@ server/db.json
 
 !server/sql/
 !server/sql/*.sql
+
+# Environment credentials
+.env
+.env.*
+!.env.example
+
+# Dependencies and builds
+node_modules/
+dist/
+
+# Temporary archives
+BanCSU-*.zip

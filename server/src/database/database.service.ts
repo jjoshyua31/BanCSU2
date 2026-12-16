@@ -67,7 +67,7 @@ readonly pool = new Pool({
       `INSERT INTO users(role,full_name,org_name,email,phone,password_hash,status)
        VALUES($1,$2,$3,lower($4),$5,$6,$7) RETURNING id`,
       [u.role, u.fullName, u.orgName || null, u.email, u.phone || null, hash, u.status])
-    if (u.role !== 'admin') await this.ensureAccount(c, r.rows[0].id)
+    if (u.role !== 'admin' && u.status !== 'pending') await this.ensureAccount(c, r.rows[0].id)
     return r.rows[0].id as number
   }
 

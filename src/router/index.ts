@@ -8,12 +8,15 @@ import DashboardView from '@/views/DashboardView.vue'
 import BankingView from '@/views/BankingView.vue'
 import AdminView from '@/views/AdminView.vue'
 
-import { useBankStore } from '@/stores/bank'
+import { useMemberStore } from '@/stores/member'
+import { sessionKey, intentKey } from '@/lib/memberApi'
+import { administrator, verifyAdmin } from '@/lib/adminSession'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
 
   routes: [
+    { path: '/member-access', component: () => import('@/views/MemberAccess.vue'), meta: { public: true } },
     // Public pages
     {
       path: '/',
@@ -102,39 +105,42 @@ const router = createRouter({
 })
 
 // Authentication and role-based navigation
-router.beforeEach((to) => {
-  const bank = useBankStore()
+router.beforeEach(async (to) => {
 
-  // Allow public pages
+  // Google returns to the already allowed homepage. Preserve the code only until exchange.
+  if (to.path === '/' && sessionStorage.getItem(intentKey) &&
+      ('code' in to.query || 'error' in to.query || to.hash.includes('error='))) {
+    return { path: '/member-access', query: { callback: '1', code: String(to.query.code || '') }, replace: true }
+  }
+
   if (to.meta.public) {
-    if (
-      bank.currentUser &&
-      ['/', '/login', '/admin/login', '/register'].includes(to.path)
-    ) {
-      return bank.isAdmin ? '/admin/overview' : '/home'
-    }
-
+    if (to.path === '/member-access' && administrator.value && !to.query.callback) return '/admin/organizations'
     return true
   }
-
-  // Require login
-  if (!bank.currentUser) {
-    return to.path.startsWith('/admin')
-      ? '/admin/login'
-      : '/login?type=member'
+  if (to.path.startsWith('/admin')) {
+    try {
+      if (await verifyAdmin()) return true
+      return '/admin/login?expired=1'
+    } catch {
+      administrator.value = null
+      return '/admin/login?check=1'
+    }
   }
-
-  // Only administrators can access admin pages
-  if (to.path.startsWith('/admin') && !bank.isAdmin) {
-    return '/home'
+  const member = useMemberStore()
+  if (!sessionStorage.getItem(sessionKey)) {
+    member.reset()
+    return '/login?type=member'
   }
-
-  // Prevent administrators from accessing member pages
-  if (!to.path.startsWith('/admin') && bank.isAdmin) {
-    return '/admin/overview'
+  try {
+    const loaded = await member.load(to.path)
+    if (loaded === 'admin') return '/admin/overview'
+    if (!loaded) return false
+    administrator.value = null
+    return true
+  } catch {
+    member.reset()
+    return sessionStorage.getItem(sessionKey) ? '/login?type=member&check=1' : '/login?type=member&expired=1'
   }
-
-  return true
 })
 
 export default router

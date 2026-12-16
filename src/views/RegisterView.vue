@@ -2,11 +2,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { useBankStore } from '@/stores/bank'
+
+
+import GoogleButton from './GoogleButton.vue'
+import { api } from '@/lib/memberApi'
 
 const route = useRoute()
 const router = useRouter()
-const bank = useBankStore()
+
 
 // Determine which account type is being registered.
 const role = computed<'member' | 'organization'>(() =>
@@ -16,14 +19,16 @@ const role = computed<'member' | 'organization'>(() =>
 // Registration form fields.
 const fullName = ref('')
 const organizationName = ref('')
-const username = ref('')
+
 const email = ref('')
 const password = ref('')
 const confirm = ref('')
 const error = ref('')
 
 // Submit registration form.
-function submit() {
+const busy = ref(false)
+async function submit() {
+  if (busy.value) return
   error.value = ''
 
   if (password.value.length < 8) {
@@ -41,27 +46,16 @@ function submit() {
     return
   }
 
-  const registered = bank.register(
-    fullName.value.trim(),
-    username.value.trim(),
-    email.value.trim(),
-    password.value,
-    role.value,
-    organizationName.value.trim(),
-  )
-
-  if (!registered) {
-    error.value = 'That username or email is already registered.'
-    return
-  }
-
-  router.push({
-    path: '/login',
-    query: {
-      type: role.value,
-      registered: '1',
-    },
-  })
+  busy.value = true
+  try {
+    await api('/auth/register', {
+      accountType: role.value, fullName: fullName.value.trim(), email: email.value.trim(),
+      password: password.value,
+      ...(role.value === 'organization' ? { orgName: organizationName.value.trim() } : {}),
+    })
+    await router.replace({ path: '/login', query: { type: role.value, pending: '1' } })
+  } catch (e) { error.value = e instanceof Error ? e.message : 'Registration failed.' }
+  finally { busy.value = false }
 }
 </script>
 
@@ -102,10 +96,11 @@ function submit() {
         {{
           role === 'organization'
             ? 'Organization accounts require administrator approval before sign-in.'
-            : 'Start your banking journey with BanCSU.'
+            : 'All member registrations require administrator approval.'
         }}
       </p>
 
+      <GoogleButton v-if="role === 'member'" intent="register" />
       <form class="register-form" @submit.prevent="submit">
         <label>
           {{ role === 'organization' ? 'Representative full name' : 'Full name' }}
@@ -126,18 +121,6 @@ function submit() {
             required
             autocomplete="organization"
             placeholder="Registered organization name"
-          />
-        </label>
-
-        <label>
-          Username
-          <input
-            v-model="username"
-            type="text"
-            required
-            minlength="3"
-            autocomplete="username"
-            placeholder="Choose a username"
           />
         </label>
 
@@ -179,7 +162,7 @@ function submit() {
           {{ error }}
         </p>
 
-        <button type="submit" class="btn primary full">
+        <button type="submit" :disabled="busy" class="btn primary full">
           {{
             role === 'organization'
               ? 'Submit organization registration'

@@ -19,3 +19,8 @@ export class ChangePasswordDto {
   @IsString() currentPassword: string
   @IsString() @MinLength(8) @MaxLength(100) newPassword: string
 }
+
+export class GoogleDto {
+  @IsString() @MinLength(20) @MaxLength(16384) accessToken: string
+  @IsIn(['register', 'login']) intent: 'register' | 'login'
+}

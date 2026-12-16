@@ -21,9 +21,12 @@ import {
   LogOut,
 } from 'lucide-vue-next'
 
-import { useBankStore } from '@/stores/bank'
+import { useMemberStore } from '@/stores/member'
+import { administrator, clearSession } from '@/lib/adminSession'
 
-const bank = useBankStore()
+const member = useMemberStore()
+const viewer = computed(() => administrator.value ?? member.currentUser)
+const isAdmin = computed(() => administrator.value?.role === 'admin')
 const route = useRoute()
 const router = useRouter()
 
@@ -41,7 +44,7 @@ watch(
 
 // Authentication pages
 const isAuth = computed(() =>
-  ['/', '/login', '/admin/login', '/register'].includes(route.path),
+  ['/', '/login', '/admin/login', '/register', '/member-access'].includes(route.path),
 )
 
 // Admin navigation
@@ -66,12 +69,12 @@ const memberLinks = [
   { label: 'Profile', path: '/profile', icon: UserRound },
 ]
 
-const links = computed(() => bank.isAdmin ? adminLinks : memberLinks)
+const links = computed(() => isAdmin.value ? adminLinks : memberLinks)
 const mobileLinks = memberLinks
 
 // Manual sign out
 function logout() {
-  bank.logout()
+  clearSession()
   router.push('/')
 }
 </script>
@@ -81,7 +84,7 @@ function logout() {
     class="app-shell"
     :class="{
       'auth-shell': isAuth,
-      'admin-shell': bank.isAdmin,
+      'admin-shell': isAdmin,
     }"
   >
     <div v-if="isAuth" class="auth-wrap">
@@ -90,7 +93,7 @@ function logout() {
 
     <template v-else>
       <aside class="sidebar">
-        <RouterLink to="/home" class="brand">
+        <RouterLink :to="isAdmin ? '/admin/overview' : '/home'" class="brand">
           <img
             src="/BanCSULogo.png"
             alt="BanCSU logo"
@@ -100,7 +103,7 @@ function logout() {
         </RouterLink>
 
         <div class="side-caption">
-          {{ bank.isAdmin ? 'ADMIN' : 'BANKING MENU' }}
+          {{ isAdmin ? 'ADMIN' : 'BANKING MENU' }}
         </div>
 
         <RouterLink
@@ -126,16 +129,16 @@ function logout() {
         <div class="sidebar-bottom">
           <div class="user-mini">
             <span class="avatar">
-              {{ bank.currentUser?.fullName?.slice(0, 1) || 'B' }}
+              {{ viewer?.fullName?.slice(0, 1) || 'B' }}
             </span>
 
             <div>
-              <strong>{{ bank.currentUser?.fullName }}</strong>
+              <strong>{{ viewer?.fullName }}</strong>
               <small>
                 {{
-                  bank.isAdmin
+                  isAdmin
                     ? 'Administrator'
-                    : bank.isOrganization
+                    : viewer?.role === 'organization'
                       ? 'Organization'
                       : 'BanCSU Member'
                 }}
@@ -152,7 +155,7 @@ function logout() {
 
       <main class="main-area">
         <header class="topbar">
-          <RouterLink v-if="!bank.isAdmin" to="/home" class="mobile-brand">
+          <RouterLink v-if="!isAdmin" to="/home" class="mobile-brand">
             <img
               src="/BanCSULogo.png"
               alt="BanCSU logo"
@@ -164,9 +167,9 @@ function logout() {
           <div class="topbar-title">
             <span class="eyebrow">
               {{
-                bank.isAdmin
+                isAdmin
                   ? 'ADMINISTRATION'
-                  : bank.isOrganization
+                  : viewer?.role === 'organization'
                     ? 'ORGANIZATION BANKING'
                     : 'MEMBER BANKING'
               }}
@@ -174,7 +177,7 @@ function logout() {
 
             <strong>
               {{
-                bank.isAdmin
+                isAdmin
                   ? 'BanCSU Admin Console'
                   : 'Your Money. Your Future.'
               }}
@@ -193,16 +196,17 @@ function logout() {
             </button>
 
             <span class="avatar">
-              {{ bank.currentUser?.fullName?.slice(0, 1) || 'B' }}
+              {{ viewer?.fullName?.slice(0, 1) || 'B' }}
             </span>
           </div>
         </header>
 
-        <RouterView />
+        <p v-if="!isAdmin && member.error" role="alert" class="notice error">{{ member.error }}</p>
+        <RouterView :key="isAdmin ? 'admin' : route.fullPath" />
       </main>
 
       <nav
-        v-if="!bank.isAdmin"
+        v-if="!isAdmin"
         class="mobile-bottom-nav"
         aria-label="Main navigation"
       >

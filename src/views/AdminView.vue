@@ -1,8 +1,9 @@
 
 <script setup lang="ts">
-import { computed, ref, provide } from 'vue'
+import { computed, ref, provide, watch } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
-import { useBankStore } from '@/stores/bank'
+import { adminApi } from '@/lib/adminSession'
+import { useBankStore, type User } from '@/stores/bank'
 import AdminOverviewFeature from '@/views/admin/features/AdminOverviewFeature.vue'
 import AdminOrganizationsFeature from '@/views/admin/features/AdminOrganizationsFeature.vue'
 import AdminLoansFeature from '@/views/admin/features/AdminLoansFeature.vue'
@@ -13,6 +14,7 @@ import AdminAnalyticsFeature from '@/views/admin/features/AdminAnalyticsFeature.
 import AdminSettingsFeature from '@/views/admin/features/AdminSettingsFeature.vue'
 import AdminAuditFeature from '@/views/admin/features/AdminAuditFeature.vue'
 import AdminDepositFeature from '@/views/admin/features/AdminDepositFeature.vue'
+
 
 // ==========================================
 // ADMIN STATE
@@ -43,7 +45,7 @@ const transactionStatus = ref('all')
 // ==========================================
 const sectionTitles: Record<string, string> = {
   overview: 'Overview',
-  organizations: 'Organizations',
+  organizations: 'Organizations & Personal Accounts',
   loans: 'Loan management',
   queues: 'Approval queues',
   deposits: 'Deposit transactions',
@@ -65,9 +67,37 @@ const pendingLoans = computed(() =>
   bank.loans.filter((loan) => loan.status === 'Pending'),
 )
 
-const pendingOrgs = computed(() =>
-  bank.organizations.filter((org) => org.status === 'Pending'),
-)
+type DirectoryEntry = Pick<User, 'id' | 'role' | 'email' | 'status' | 'fullName'> & {
+  accountNumber: string | null
+  orgName: string | null
+}
+const directory = ref<DirectoryEntry[]>([])
+const directoryError = ref('')
+const directoryBusy = ref(false)
+const pendingOrgs = computed(() => directory.value.filter(u => u.status === 'pending' && u.role === 'organization'))
+const pendingMembers = computed(() => directory.value.filter(u => u.status === 'pending' && u.role === 'member'))
+async function loadDirectory() {
+  directoryBusy.value = true
+  directoryError.value = ''
+  try { directory.value = await adminApi<DirectoryEntry[]>('users') }
+  catch (e) { directoryError.value = e instanceof Error ? e.message : 'Unable to load accounts.' }
+  finally { directoryBusy.value = false }
+}
+watch(section, value => {
+  if (value === 'users' || value === 'overview') void loadDirectory()
+}, { immediate: true })
+async function toggleStatus(user: DirectoryEntry) {
+  if (directoryBusy.value || !['active','suspended'].includes(user.status) || user.role === 'admin') return
+  const status = user.status === 'active' ? 'suspended' : 'active'
+  if (!window.confirm('Set ' + user.email + ' to ' + status + '?')) return
+  if (!window.confirm('Change ' + user.email + ' to ' + status + ' in the database?')) return
+  directoryBusy.value = true
+  try {
+    await adminApi('users/' + user.id, { status }, 'PATCH')
+    await loadDirectory()
+  } catch (e) { directoryError.value = e instanceof Error ? e.message : 'Could not update account.' }
+  finally { directoryBusy.value = false }
+}
 
 const pendingRequests = computed(() =>
   bank.requests.filter((request) => request.status === 'Pending'),
@@ -112,7 +142,7 @@ const totalVolume = computed(() =>
 
 const attentionCount = computed(
   () =>
-    pendingOrgs.value.length +
+    pendingMembers.value.length + pendingOrgs.value.length +
     pendingLoans.value.length +
     pendingRequests.value.length,
 )
@@ -476,7 +506,7 @@ provide('adminFeatureContext', {
   sectionTitles,
   title,
   pendingLoans,
-  pendingOrgs,
+  pendingOrgs, pendingMembers, directory, toggleStatus, directoryBusy,
   pendingRequests,
   approvedLoans,
   outstanding,
@@ -543,6 +573,12 @@ provide('adminFeatureContext', {
     <!-- ======================================
          ADMIN OVERVIEW
     ======================================= -->
+    <p v-if="section === 'overview' || section === 'users'" role="status">
+      {{ directoryError || (directoryBusy ? 'Loading accounts…' : '') }}
+    </p>
+    <p class="admin-notice" v-if="!['overview','organizations','users','loans','queues'].includes(section)">
+      This section uses local simulation data. Use Approval Queues for member cash requests and Loan Management for applications.
+    </p>
     <AdminOverviewFeature v-if="section === 'overview'" />
 
 

@@ -1,51 +1,11 @@
 <script setup lang="ts">
-import { inject } from 'vue'
-import { RouterLink } from 'vue-router'
-
-const {
-  bank,
-  section,
-  interestRate,
-  dailyLimit,
-  saved,
-  transactionSearch,
-  transactionType,
-  transactionStatus,
-  sectionTitles,
-  title,
-  pendingLoans,
-  pendingOrgs,
-  pendingRequests,
-  approvedLoans,
-  outstanding,
-  totalPaid,
-  totalDeposits,
-  totalWithdrawals,
-  totalTransfers,
-  totalVolume,
-  attentionCount,
-  recentTransactions,
-  transactionTypes,
-  filteredTransactions,
-  monthlyActivity,
-  maxMonthlyActivity,
-  loanStatusSummary,
-  maxLoanCount,
-  completedLoans,
-  earlyPayers,
-  earlyPayerRate,
-  monthlyEarlyTrend,
-  maxEarlyTrend,
-  decide,
-  downloadCsv,
-  exportTransactions,
-  exportLoans,
-  exportEarlyPayers,
-  saveSettings
-} = inject<any>('adminFeatureContext')!
+import { useReview, money } from '@/lib/review'
+const {items,busy,error,refresh} = useReview('requests')
 </script>
-
 <template>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <button class="btn small" :disabled="busy" @click="refresh()">{{ busy ? 'Loading…' : 'Refresh' }}</button>
+
 
       <section class="card">
         <div class="section-heading">
@@ -57,22 +17,22 @@ const {
           </div>
 
           <span class="pill">
-            {{ pendingRequests.length }} pending
+            {{ items.filter(r => r.status === 'pending').length }} pending
           </span>
         </div>
 
         <div
-          v-for="request in bank.requests"
+          v-for="request in items"
           :key="request.id"
           class="admin-row"
         >
           <div class="row-main">
             <strong>
-              {{ request.type }} · {{ bank.money(request.amount) }}
+              {{ request.kind }} · {{ money(request.amount) }}
             </strong>
 
             <small>
-              {{ request.user }} · {{ request.date }}
+              {{ request.holder }} · {{ new Date(request.createdAt).toLocaleString() }}
             </small>
           </div>
 
@@ -84,26 +44,26 @@ const {
           </span>
 
           <div
-            v-if="request.status === 'Pending'"
+            v-if="request.status === 'pending'"
             class="row-actions"
           >
             <button
               class="btn small primary"
-              @click="decide('requests', request.id, 'Approved')"
+              :disabled="busy || !!error" @click="refresh(request, 'approve')"
             >
               Approve
             </button>
 
             <button
               class="btn small danger"
-              @click="decide('requests', request.id, 'Rejected')"
+              :disabled="busy || !!error" @click="refresh(request, 'reject')"
             >
               Reject
             </button>
           </div>
         </div>
 
-        <div v-if="!bank.requests.length" class="empty-state">
+        <div v-if="!items.length" class="empty-state">
           No requests waiting for review.
         </div>
       </section>

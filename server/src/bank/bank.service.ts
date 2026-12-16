@@ -56,6 +56,22 @@ export class BankService {
     return rows
   }
 
+  // Page by the immutable ledger ID so new entries cannot shift later pages.
+  async historyPage(userId: number, before?: string) {
+    if (before !== undefined && (typeof before !== 'string' || !/^[1-9][0-9]{0,9}$/.test(before) || Number(before) > 2147483647))
+      throw new BadRequestException('Invalid transaction cursor.')
+    const { rows } = await this.db.query(
+      `SELECT t.id, t.reference, t.created_at AS "createdAt", t.type, t.amount,
+              t.balance_after AS "balanceAfter", t.note,
+              COALESCE(other.org_name,other.full_name) AS "counterpartyName"
+       FROM transactions t JOIN accounts own ON own.id=t.account_id
+       LEFT JOIN accounts dest ON dest.id=t.counterparty_account_id
+       LEFT JOIN users other ON other.id=dest.user_id
+       WHERE own.user_id=$1 AND ($2::integer IS NULL OR t.id < $2)
+       ORDER BY t.id DESC LIMIT 501`, [userId,before ?? null])
+    return { entries:rows.slice(0,500), next:rows.length > 500 ? rows[499].id : null }
+  }
+
   async transfer(userId: number, b: TransferDto) {
     await this.checkLimits(b.amount)
     const sent = await this.db.tx(async (c) => {

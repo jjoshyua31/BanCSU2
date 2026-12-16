@@ -18,6 +18,12 @@ function out(rows: any[], format: string | undefined, name: string, res: Respons
 export class AdminController {
   constructor(private admin: AdminService) {}
 
+  @Get('members/pending') pendingMembers() { return this.admin.pendingMembers() }
+  @Post('members/:id/decision')
+  decideMember(@CurrentUser() a: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() d: DecisionDto) {
+    return this.admin.decideMember(a, id, d)
+  }
+
   @Get('overview') overview() { return this.admin.overview() }
 
   @Get('organizations') orgs(@Query('status') s?: string) { return this.admin.organizations(s) }

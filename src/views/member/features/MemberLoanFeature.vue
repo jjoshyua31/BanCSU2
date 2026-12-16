@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { inject, ref } from "vue";
 
-const { bank, amount, purpose, term, applyLoan } = inject<any>(
+const { bank, amount, purpose, term, save, applyLoan } = inject<any>(
     "bankingFeatureContext",
 )!;
 
@@ -23,7 +23,7 @@ function openLoan(loan: any) {
     repaymentMessage.value = "";
 }
 
-function payLoan(loan: any) {
+async function payLoan(loan: any) {
     repaymentError.value = "";
     repaymentMessage.value = "";
 
@@ -39,15 +39,9 @@ function payLoan(loan: any) {
         return;
     }
 
-    const success = bank.repayLoan(loan.id, amountInCents, repaymentPin.value);
-
-    if (!success) {
-        repaymentError.value =
-            "Payment failed. Check your PIN, available balance, loan status, and payment amount.";
-        return;
-    }
-
-    repaymentMessage.value = "Loan payment successful!";
+    const ok = await save('/loans/'+loan.id+'/repay',{amount:Number(repaymentAmount.value),pin:repaymentPin.value},'Loan payment recorded.')
+    repaymentPin.value = ''
+    if (!ok) return
     repaymentAmount.value = "";
     repaymentPin.value = "";
     selectedLoanId.value = null;
@@ -101,13 +95,13 @@ function payLoan(loan: any) {
                     bank.money(
                         Math.round(
                             ((Number(amount) || 0) * 100) / Number(term),
-                        ),
+                        ) / 100,
                     )
                 }}
                 (excludes interest and fees).
             </div>
 
-            <button class="btn primary full" type="submit">
+            <button class="btn primary full" :disabled="bank.busy" type="submit">
                 Submit loan application
             </button>
         </form>
@@ -123,8 +117,8 @@ function payLoan(loan: any) {
                 </small>
 
                 <small>
-                    Outstanding balance:
-                    {{ bank.money(Math.max(0, loan.principal - loan.paid)) }}
+                    Remaining including interest:
+                    {{ bank.money(loan.remaining) }}
                 </small>
             </div>
 
@@ -136,7 +130,7 @@ function payLoan(loan: any) {
                 <button
                     v-if="
                         ['Approved', 'Active'].includes(loan.status) &&
-                        loan.paid < loan.principal
+                        loan.remaining > 0
                     "
                     class="btn secondary"
                     type="button"
@@ -171,10 +165,10 @@ function payLoan(loan: any) {
                 <h3>Repay Loan</h3>
 
                 <p>
-                    Outstanding balance:
+                    Remaining including interest:
                     <strong>
                         {{
-                            bank.money(Math.max(0, loan.principal - loan.paid))
+                            bank.money(loan.remaining)
                         }}
                     </strong>
                 </p>
@@ -185,7 +179,7 @@ function payLoan(loan: any) {
                         v-model="repaymentAmount"
                         type="number"
                         min="0.01"
-                        :max="Math.max(0, loan.principal - loan.paid) / 100"
+                        :max="loan.remaining"
                         step="0.01"
                         required
                         placeholder="Enter payment amount"
@@ -215,12 +209,12 @@ function payLoan(loan: any) {
                     {{ repaymentMessage }}
                 </p>
 
-                <button class="btn primary full" type="submit">
+                <button class="btn primary full" :disabled="bank.busy" type="submit">
                     Confirm Loan Payment
                 </button>
 
                 <small class="muted">
-                    Demo default PIN: 123456, unless you changed it.
+                    Set your transaction PIN in Profile.
                 </small>
             </form>
         </div>

@@ -1,59 +1,50 @@
-
 <script setup lang="ts">
-import { inject } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { User } from '@/stores/bank'
-
-const {
-  bank,
-  section,
-  interestRate,
-  dailyLimit,
-  saved,
-  transactionSearch,
-  transactionType,
-  transactionStatus,
-  sectionTitles,
-  title,
-  pendingLoans,
-  pendingOrgs,
-  pendingRequests,
-  approvedLoans,
-  outstanding,
-  totalPaid,
-  totalDeposits,
-  totalWithdrawals,
-  totalTransfers,
-  totalVolume,
-  attentionCount,
-  recentTransactions,
-  transactionTypes,
-  filteredTransactions,
-  monthlyActivity,
-  maxMonthlyActivity,
-  loanStatusSummary,
-  maxLoanCount,
-  completedLoans,
-  earlyPayers,
-  earlyPayerRate,
-  monthlyEarlyTrend,
-  maxEarlyTrend,
-  decide,
-  downloadCsv,
-  exportTransactions,
-  exportLoans,
-  exportEarlyPayers,
-  saveSettings,
-} = inject<any>('adminFeatureContext')!
+import { adminApi } from '@/lib/adminSession'
+import { money, type ReviewItem } from '@/lib/review'
+const { directory, pendingMembers, pendingOrgs } = inject<any>('adminFeatureContext')!
+type Entry = { reference:string; date:string; type:string; amount:number; holder:string; note?:string }
+const loans = ref<ReviewItem[]>([])
+const transactions = ref<Entry[]>([])
+const pendingRequests = ref<ReviewItem[]>([])
+const error = ref('')
+const loaded = ref(false)
+const pendingLoans = computed(() => loans.value.filter(l => l.status === 'pending'))
+const approvedLoans = computed(() => loans.value.filter(l => l.status === 'approved'))
+const outstanding = computed(() => approvedLoans.value.reduce((sum,l) => sum+l.totalDue-l.amountPaid,0))
+const attentionCount = computed(() => pendingLoans.value.length + pendingRequests.value.length + pendingMembers.value.length + pendingOrgs.value.length)
+const recentTransactions = computed(() => transactions.value.slice(0,5).map(tx => ({
+  ...tx,id:tx.reference,description:tx.note || tx.holder,status:'Completed',
+})))
+const monthlyActivity = computed(() => {
+  const now = new Date()
+  return Array.from({length:6},(_,i) => {
+    const d = new Date(now.getFullYear(),now.getMonth()-5+i,1)
+    const end = new Date(d.getFullYear(),d.getMonth()+1,1)
+    return { label:d.toLocaleDateString('en',{month:'short'}),
+      count:transactions.value.filter(t => new Date(t.date)>=d && new Date(t.date)<end).length }
+  })
+})
+const maxMonthlyActivity = computed(() => Math.max(1,...monthlyActivity.value.map(m=>m.count)))
+const loanStatusSummary = computed(() => ['Pending','Approved','Rejected','Paid'].map(label=>({
+  label,color:label.toLowerCase(),count:loans.value.filter(l=>l.status===label.toLowerCase()).length,
+})))
+const maxLoanCount = computed(() => Math.max(1,...loanStatusSummary.value.map(s=>s.count)))
+onMounted(async () => {
+  try {
+    const [l,r,t] = await Promise.all([adminApi<ReviewItem[]>('loans'),adminApi<ReviewItem[]>('requests?status=pending'),adminApi<Entry[]>('reports/transactions')])
+    loans.value=l; pendingRequests.value=r; transactions.value=t
+    loaded.value=true
+  } catch(e) { error.value=e instanceof Error ? e.message : 'Unable to load the overview.' }
+})
 </script>
-
 <template>
-  <div class="admin-notice">
-    <span aria-hidden="true">ⓘ</span>
-    Simulated data only · No real money moves.
-    BanCSU is a fictional student project.
-  </div>
-
+  <p v-if="error" role="alert">{{ error }}</p>
+  <p v-else-if="!loaded" role="status">Loading activity…</p>
+  <template v-else>
+  <p class="admin-notice" v-if="transactions.length >= 5000">Activity covers the latest 5,000 entries.</p>
   <!-- Summary Cards -->
   <div class="admin-metric-grid">
     <article class="admin-metric-card">
@@ -64,7 +55,7 @@ const {
 
       <strong>
         {{
-          bank.users.filter(
+          directory.filter(
             (user: User) =>
               user.role === 'member' &&
               user.status === 'active',
@@ -74,7 +65,7 @@ const {
 
       <small>
         {{
-          bank.users.filter(
+          directory.filter(
             (user: User) => user.role === 'member',
           ).length
         }}
@@ -101,9 +92,9 @@ const {
         Outstanding principal
       </div>
 
-      <strong>{{ bank.money(outstanding) }}</strong>
+      <strong>{{ money(outstanding) }}</strong>
 
-      <small>Remaining loan principal</small>
+      <small>Outstanding including interest</small>
     </article>
 
     <article class="admin-metric-card">
@@ -195,7 +186,7 @@ const {
       </div>
 
       <div class="loan-status-total">
-        <strong>{{ bank.loans.length }}</strong>
+        <strong>{{ loans.length }}</strong>
         <span>Total applications</span>
       </div>
 
@@ -242,11 +233,11 @@ const {
         <span class="attention-icon org">▦</span>
 
         <span>
-          <strong>Organization applications</strong>
-          <small>{{ pendingOrgs.length }} waiting for review</small>
+          <strong>Member and organization applications</strong>
+          <small>{{ pendingMembers.length + pendingOrgs.length }} waiting for review</small>
         </span>
 
-        <b>{{ pendingOrgs.length }}</b>
+        <b>{{ pendingMembers.length + pendingOrgs.length }}</b>
         <span class="attention-arrow">›</span>
       </RouterLink>
 
@@ -319,7 +310,7 @@ const {
           </span>
 
           <strong class="recent-tx-amount">
-            {{ bank.money(tx.amount) }}
+            {{ money(tx.amount) }}
           </strong>
 
           <span class="status" :class="tx.status.toLowerCase()">
@@ -364,4 +355,6 @@ const {
       <b>→</b>
     </RouterLink>
   </section>
+  </template>
 </template>
+
